@@ -1,0 +1,42 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data
+volumes/
+logs/
+backups/
+
+# Database / generated state
+*.db
+*.dump
+
+# Call data
+*.wav
+*.mp3
+
+# Certificates / private keys
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Old/temporary files
+*.bak
+*.bak-*
+*.before-*
+*.orig
+*.rej
+*~
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Debug output
+fusion-debug/

@@ -35,7 +35,7 @@ Language level: **Basic technical English. Commands are written for copy and pas
 > **Secret values are not included.** Replace every value inside angle brackets or every `CHANGE_ME` value before use. Never commit the live `.env`, database dumps, SIP passwords, ESL passwords, private keys, recordings, or customer CDR data.
 
 > [!IMPORTANT]
-> **Guide profile.** This guide documents the working lab design exactly as it exists today, and separates that from future production hardening. The current running node is healthy, but a completely empty server cannot yet be recreated from Git alone because some FusionPBX and FreeSWITCH persistent state still lives under `volumes/`. That limitation is documented explicitly and is the next bootstrap-engineering task.
+> **Guide profile.** This guide documents the working lab design exactly as it exists today, and separates that from future production hardening. The current running node is healthy, but a completely empty server cannot yet be recreated from Git alone because some FusionPBX and FreeSWITCH persistent state still lives under `volumes/`. V1 will close that gap with a tested manual, copy/paste installation procedure.
 
 ## Table of Contents
 
@@ -52,7 +52,7 @@ Language level: **Basic technical English. Commands are written for copy and pas
 11. [Understand the Docker Compose Stack](#11-understand-the-docker-compose-stack)
 12. [Build the FusionPBX Image](#12-build-the-fusionpbx-image)
 13. [Build the FreeSWITCH Image](#13-build-the-freeswitch-image)
-14. [Persistent State and Bootstrap Model](#14-persistent-state-and-bootstrap-model)
+14. [Persistent State and Manual Installation Model](#14-persistent-state-and-manual-installation-model)
 15. [Start the Platform](#15-start-the-platform)
 16. [Validate the Core Platform](#16-validate-the-core-platform)
 17. [FusionPBX Web UI Orientation](#17-fusionpbx-web-ui-orientation)
@@ -547,7 +547,7 @@ POSTGRES_DB=fusionpbx
 POSTGRES_USER=fusionpbx
 POSTGRES_PASSWORD=CHANGE_ME
 
-# FusionPBX administrator - reserved for automated bootstrap
+# FusionPBX administrator
 FUSIONPBX_ADMIN_USER=admin
 FUSIONPBX_ADMIN_PASSWORD=CHANGE_ME
 
@@ -602,7 +602,7 @@ grep -Rni --exclude-dir=.git --exclude=.env \
   '192\.168\.192\.18' .
 ```
 
-The long-term bootstrap script will replace this manual step.
+For a new deployment, update every deployment-specific IP and setting consistently using the manual steps in this guide.
 
 # 11. Understand the Docker Compose Stack
 
@@ -828,7 +828,7 @@ The same host directory is also mounted as:
 
 Do not edit `/usr/local/freeswitch/conf` and expect the running PBX to change.
 
-# 14. Persistent State and Bootstrap Model
+# 14. Persistent State and Manual Installation Model
 
 Containers are disposable. PBX state is not.
 
@@ -852,61 +852,156 @@ volumes/
 
 ## 14.1 Existing reference node
 
-The existing reference node already has these directories populated.
-
-Starting/recreating the stack on that node is valid:
+The existing reference node already has these directories populated. On that node, the normal operational commands remain:
 
 ```bash
 cd /opt/fusion-platform
-sudo docker compose up -d
+sudo docker compose config
+sudo docker compose ps
 ```
 
-## 14.2 Empty new node
+## 14.2 Fresh installation philosophy
 
-An empty new node needs a bootstrap/restore stage before the project can honestly be called one-command reproducible.
+This project intentionally does **not** use a one-command installer. The V1 guide is designed as a manual, copy/paste procedure so an administrator can see which file is created, what it contains, and why it is required.
 
-Why:
-
-1. `volumes/fusionpbx/www` can hide the source built into the FusionPBX image.
-2. `volumes/fusionpbx/config` contains live database/event-socket settings.
-3. `volumes/freeswitch/conf` contains the active FreeSWITCH configuration.
-4. `volumes/freeswitch/scripts` contains FusionPBX Lua resources used by dynamic XML.
-5. Some files contain secrets or environment-specific IP addresses and cannot simply be committed publicly.
-
-## 14.3 Target bootstrap design
-
-The planned repository should eventually contain:
+The target installation flow is:
 
 ```text
-bootstrap/
-├── templates/
-└── seed/
-
-scripts/
-└── bootstrap.sh
-```
-
-`bootstrap.sh` should be idempotent and perform:
-
-```text
-validate environment
+prepare Ubuntu host
+        ↓
+install Docker Engine and Compose
+        ↓
+create /opt/fusion-platform
+        ↓
+create .env
+        ↓
+create docker-compose.yml
+        ↓
+create Dockerfiles and service configuration
+        ↓
 create persistent directories
-seed FusionPBX source
-seed FreeSWITCH configs/scripts
-template host IP/FQDN
-write secrets with safe permissions
-start PostgreSQL
-initialize/restore FusionPBX DB
-create first domain/admin
-start FreeSWITCH
-start FusionPBX
-start Kamailio
-start Nginx
-install CDR timer
-run validation
+        ↓
+populate FusionPBX source and configuration
+        ↓
+populate FreeSWITCH configuration and Lua scripts
+        ↓
+initialize PostgreSQL
+        ↓
+start the containers
+        ↓
+configure FusionPBX through the Web UI
+        ↓
+validate SIP, RTP and CDR
 ```
 
-Until that is implemented and tested, use this guide to reproduce the **architecture and operational method**, but do not claim a clean new server is automatically identical to the golden node.
+## 14.3 Why a fresh clone is not yet enough
+
+At the current baseline, a fresh clone alone is not sufficient because:
+
+1. `volumes/fusionpbx/www` is a bind mount and must contain the pinned FusionPBX source before normal startup.
+2. `volumes/fusionpbx/config` must contain the database and FreeSWITCH Event Socket settings used by FusionPBX.
+3. `volumes/freeswitch/conf` must contain the active FreeSWITCH configuration.
+4. `volumes/freeswitch/scripts` must contain the FusionPBX Lua resources used by dynamic XML.
+5. Runtime database files, cache, recordings, voicemail, secrets and private TLS material must not be committed to Git.
+
+These items will be documented as explicit manual installation steps before the project is tagged `v1.0.0`.
+
+## 14.4 Persistent directories on a fresh host
+
+The V1 guide will create the runtime paths explicitly, for example:
+
+```bash
+cd /opt/fusion-platform
+
+sudo mkdir -p \
+  volumes/postgres \
+  volumes/fusionpbx/www \
+  volumes/fusionpbx/config \
+  volumes/fusionpbx/cache \
+  volumes/freeswitch/conf \
+  volumes/freeswitch/db \
+  volumes/freeswitch/scripts \
+  volumes/freeswitch/storage \
+  volumes/recordings \
+  volumes/sounds \
+  logs/freeswitch \
+  logs/postgres
+```
+
+Creating the directories is only the first step; the required source/configuration content must then be placed in them using the documented commands.
+
+## 14.5 FusionPBX source
+
+The current Compose design mounts:
+
+```text
+./volumes/fusionpbx/www -> /var/www/fusionpbx
+```
+
+The reference FusionPBX source revision is pinned to:
+
+```text
+73b41f26e31ee122d74ebc6a6e69b89db8d7d561
+```
+
+The final V1 guide will contain the exact manual commands used to place that source in `volumes/fusionpbx/www`.
+
+## 14.6 FreeSWITCH configuration and Lua resources
+
+The active FreeSWITCH configuration on the reference node is mounted from:
+
+```text
+volumes/freeswitch/conf
+```
+
+The FusionPBX Lua resources used for dynamic XML are mounted from:
+
+```text
+volumes/freeswitch/scripts
+```
+
+The final V1 guide will document how those files are obtained and which deployment-specific values must be changed before startup.
+
+## 14.7 Runtime data stays out of Git
+
+Do not commit live runtime data such as:
+
+```text
+.env
+volumes/postgres/
+volumes/freeswitch/db/
+volumes/freeswitch/storage/
+volumes/fusionpbx/cache/
+volumes/recordings/
+logs/
+backups/
+```
+
+Do not commit live passwords, database dumps, voicemail, call recordings or private certificates.
+
+## 14.8 V1 acceptance requirement
+
+The project will only be tagged `v1.0.0` after a clean Ubuntu host has been built using the README alone and the following path succeeds:
+
+```text
+manual installation
+        ↓
+FusionPBX Web UI login
+        ↓
+create extensions
+        ↓
+register endpoints
+        ↓
+internal call
+        ↓
+two-way RTP
+        ↓
+CDR verification
+        ↓
+PASS
+```
+
+Until then, the repository is a documented working baseline rather than the final V1 release.
 
 # 15. Start the Platform
 
@@ -2007,12 +2102,12 @@ Do not hand the current lab directly to a customer until the applicable items ar
 
 ## Repository / reproducibility
 
-- [ ] Fresh Git-only bootstrap tested on a clean Ubuntu VM
-- [ ] All environment-specific IPs templated
+- [ ] Manual fresh installation tested on a clean Ubuntu VM
+- [ ] All deployment-specific IPs and values documented consistently
 - [ ] `.env.example` complete
 - [ ] No live secrets in Git history
-- [ ] FreeSWITCH/FusionPBX seed files separated from runtime state
-- [ ] CDR systemd units installed automatically
+- [ ] FreeSWITCH/FusionPBX initial files documented separately from runtime state
+- [ ] CDR systemd units documented and installed manually
 - [ ] Upgrade procedure tested
 
 ## Web security
